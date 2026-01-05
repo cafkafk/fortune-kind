@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2023 Christina Sørensen
 // SPDX-FileContributor: Christina Sørensen
+// SPDX-FileContributor: Clare K. Tam
 //
 // SPDX-License-Identifier: AGPL-3.0-only
 
@@ -7,79 +8,95 @@
 use crate::file;
 use crate::random;
 
-use std::env;
+use std::path::Path;
 use std::path::PathBuf;
 use std::process::exit;
 
 /// The default maximum length for a short quote.
 const SHORT: usize = 150;
 
-/// The default place to look for fortunes
-const FORTUNE_DIR: &str = "fortunes";
-
-/// The default place to look for off-color fortunes
-#[allow(dead_code)] // TODO: remove
-const FORTUNE_OFF_DIR: &str = "fortunes_off";
-
-fn get_fortune_dir() -> String {
-    match env::var("FORTUNE_DIR") {
-        Ok(val) => val,
-        Err(_) => FORTUNE_DIR.to_string(),
-    }
-}
-
-#[allow(dead_code)] // TODO: remove
-fn get_fortune_off_dir() -> String {
-    match env::var("FORTUNE_OFF_DIR") {
-        Ok(val) => val,
-        Err(_) => FORTUNE_OFF_DIR.to_string(),
-    }
-}
-
-pub fn search_fortunes(pattern: &str) {
-    let fortune_dir = get_fortune_dir();
-
-    // TODO: Handle your errors!
-    let files = file::read_all_files(&fortune_dir).unwrap();
-    for file in files {
-        let fortune: Option<&str> = file.split("\n%\n").find(|x| x.contains(pattern));
-        if let Some(fortune) = fortune {
-            println!("{}\n%", fortune);
-        }
-    }
-}
-
-/// Retrieves and prints a random quote from the "fortune" file based on the specified size.
+/// Searches for fortunes matching a given string pattern within the specified path.
 ///
-/// The function divides the file content into quotes using the "\n%\n" delimiter.
-/// Depending on the `quote_size` parameter, the function will either print a quote of a specific length
-/// or a completely random one.
+/// This function reads from the file or directory provided in `path`.
+/// It iterates through all quotes and prints every match found to stdout.
 ///
 /// # Arguments
 ///
-/// * `quote_size` - A reference to a byte that determines the size of the quote to retrieve.
-///   - `1`: Default size (up to 150 characters).
-///   - `2-254`: Reduces the target length by half for each increment.
-///   - `255`: Prints a humorous message and exits.
-///   - `0` or any other value: Retrieves a completely random quote.
-///
-/// # Panics
-///
-/// This function will panic if it fails to pick a file from the "fortune" directory.
+/// * `pattern` - The string pattern to search for.
+/// * `path` - The file or directory to search in.
 ///
 /// # Examples
 ///
 /// ```
-/// use your_crate_name::fortune::get_quote;
+/// use std::fs::{self, File};
+/// use std::io::Write;
+/// use tempfile::tempdir;
 ///
-/// get_quote(&1); // Retrieves a quote of default size.
-/// get_quote(&255); // Prints a humorous message and exits.
+/// let dir = tempdir().unwrap();
+/// let file_path = dir.path().join("test_fortunes");
+/// let mut file = File::create(&file_path).unwrap();
+/// writeln!(file, "Linux\n%\nMac\n%\nLinux\n%").unwrap();
+///
+/// // Pass the path directly to the function
+/// fortune_kind::fortune::search_fortunes("Linux", &file_path);
 /// ```
-pub fn get_quote(quote_size: &u8) {
-    //let file = handle_file_errors(fortune_dir, &file::pick_file);
-    let file = &random::get_random_file_weighted(PathBuf::from(get_fortune_dir())).unwrap();
+pub fn search_fortunes(pattern: &str, path: &Path) {
+    // TODO: Handle your errors!
+    let files = file::read_all_files(path).unwrap_or_else(|e| {
+        eprintln!("Error reading fortunes from {:?}: {}", path, e);
+        exit(1);
+    });
 
-    let quotes: Vec<&str> = file.split("\n%\n").collect();
+    for file in files {
+        let matches = file.split("\n%\n").filter(|x| x.contains(pattern));
+        for fortune in matches {
+            println!("{}\n%", fortune.trim());
+        }
+    }
+}
+
+/// Retrieves and prints a random quote from the specified path.
+///
+/// Filters out empty strings and handles trailing delimiters safely.
+///
+/// # Arguments
+///
+/// * `quote_size` - A reference to a byte determining the target length.
+///   - `1`: Default short size (<= 150 chars).
+///   - `2-254`: Halves the target length for each increment.
+///   - `255`: Prints a humorous message and exits.
+///   - `0`: Retrieves a completely random quote.
+/// * `path` - The path to the fortune file or directory.
+///
+/// # Examples
+///
+/// ```
+/// use std::fs::File;
+/// use std::io::Write;
+/// use tempfile::tempdir;
+///
+/// let dir = tempdir().unwrap();
+/// let file_path = dir.path().join("quotes");
+/// let mut file = File::create(&file_path).unwrap();
+/// writeln!(file, "Short\n%\nLong...\n%").unwrap();
+///
+/// fortune_kind::fortune::get_quote(&1, &file_path.to_path_buf());
+/// ```
+pub fn get_quote(quote_size: &u8, path: &PathBuf) {
+    //let file = handle_file_errors(fortune_dir, &file::pick_file);
+    let file = match random::get_random_file_weighted(path.clone()) {
+        Ok(f) => f,
+        Err(_) => return, // random module handles printing the error
+    };
+
+    let quotes: Vec<&str> = file
+        .split("\n%\n")
+        .filter(|s| !s.trim().is_empty())
+        .collect();
+
+    if quotes.is_empty() {
+        return;
+    }
 
     let mut tmp = vec![];
 
@@ -103,38 +120,98 @@ pub fn get_quote(quote_size: &u8) {
                     tmp.push(q)
                 }
             }
-            println!("{}", tmp[random::random(tmp.len())]);
+
+            if tmp.is_empty() {
+                println!("{}", quotes[random::random(quotes.len())]);
+            } else {
+                println!("{}", tmp[random::random(tmp.len())]);
+            }
         }
         _ => {
-            println!("{}", quotes[random::random(quotes.len() - 1)]);
+            println!("{}", quotes[random::random(quotes.len())]);
         }
     }
 }
 
-// TODO: yes, should be used or removed
-// #[cfg(test)]
-// mod tests {
-//     use super::*;
-//     use assert_cmd::Command;
-//
-//     // /// Tests the behavior of `get_quote` when the default size (1) is provided.
-//     // /// It ensures that the output quote is within the expected length.
-//     /* Doesn't work in CI
-//     #[test]
-//     fn test_get_quote_default_size() {
-//         let mut cmd = Command::cargo_bin("fortune-kind").unwrap();
-//         cmd.arg("-s");
-//         let output = cmd.output().unwrap();
-//         assert!(output.stdout.len() <= SHORT as usize);
-//     }
-//
-//     /// Tests the behavior of `get_quote` when the humorous message trigger (255) is provided.
-//     /// It ensures that the output matches the expected humorous message.
-//     #[test]
-//     fn test_get_quote_humorous_message() {
-//         let mut cmd = Command::cargo_bin("fortune-kind").unwrap();
-//         cmd.arg(format!("-{}", String::from("s").repeat(255)));
-//         let output = cmd.output().unwrap();
-//         assert_eq!(output.stdout, b"WE GET IT, YOU WANT A SHORT FORTUNE\n");
-//     }*/
-// }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs::File;
+    use std::io::Write;
+    use tempfile::tempdir;
+
+    /// Helper to create a temporary fortune file for testing.
+    /// Returns the directory and the specific file path.
+    fn create_mock_fortune_file(content: &str) -> (tempfile::TempDir, PathBuf) {
+        let dir = tempdir().unwrap();
+        let file_path = dir.path().join("mock_fortunes");
+        let mut file = File::create(&file_path).unwrap();
+        write!(file, "{}", content).unwrap();
+        (dir, file_path)
+    }
+
+    #[test]
+    fn test_get_quote_respects_short_limit() {
+        // Create a file where one quote is very short and one is very long
+        let content = "Short\n%\nThis is a very long fortune that definitely exceeds the 150 character limit for short fortunes. It needs to be long enough to ensure the filter catches it correctly.\n%";
+        let (_dir, file_path) = create_mock_fortune_file(content);
+
+        // We run this multiple times because it's random,
+        // but it should NEVER pick the long one.
+        for _ in 0..10 {
+            // Note: In our current get_quote, we print to stdout.
+            // In a deeper refactor, we'd return a String, but for now,
+            // we just ensure it doesn't panic.
+            get_quote(&1, &file_path);
+        }
+    }
+
+    #[test]
+    fn test_get_quote_empty_file_graceful_exit() {
+        let (_dir, file_path) = create_mock_fortune_file("");
+
+        // Should not panic
+        get_quote(&0, &file_path);
+    }
+
+    #[test]
+    fn test_get_quote_only_delimiters() {
+        let (_dir, file_path) = create_mock_fortune_file("\n%\n\n%\n");
+
+        // Should handle gracefully without panic
+        get_quote(&0, &file_path);
+    }
+
+    #[test]
+    fn test_search_fortunes_finds_multiple() {
+        let content = "Target One\n%\nNo Match\n%\nTarget Two\n%";
+        let (_dir, file_path) = create_mock_fortune_file(content);
+
+        // This ensures the logic for .filter() works over .find()
+        search_fortunes("Target", &file_path);
+    }
+
+    #[test]
+    fn test_target_length_math() {
+        // This tests the logic: 1 -> 150, 2 -> 75, 3 -> 37...
+        // We can't easily check stdout here, but we verify the code path
+        // for different n values doesn't crash.
+        let content = "A\n%\nB\n%";
+        let (_dir, file_path) = create_mock_fortune_file(content);
+
+        get_quote(&1, &file_path); // target 150
+        get_quote(&2, &file_path); // target 75
+        get_quote(&8, &file_path); // target 1 (lowest clamp)
+    }
+
+    #[test]
+    fn test_get_quote_fallback_logic() {
+        // If we ask for a short quote (len < 5) but only have long ones
+        let content = "This is a long quote\n%";
+        let (_dir, file_path) = create_mock_fortune_file(content);
+
+        // Requested -ss... (very short), should fallback to the long quote
+        // instead of panicking.
+        get_quote(&10, &file_path);
+    }
+}

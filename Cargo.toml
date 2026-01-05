@@ -14,7 +14,7 @@ exclude = [ "/oldtunes" ]
 rust-version = "1.74.0"
 readme = "README.md"
 license = "GPL-3.0-only"
-version = "0.1.13"
+version = "0.1.14"
 build = "build.rs"
 
 [dependencies]
@@ -33,3 +33,11 @@ tempfile = "3.10.1"
 clap = { version = "4.5.1", features = ["cargo"] }
 clap_complete = "4"
 clap_mangen = "0.2.20"
+
+[lib]
+name = "fortune_kind"
+path = "src/lib.rs"
+
+[[bin]]
+name = "fortune-kind"
+path = "src/main.rs"
