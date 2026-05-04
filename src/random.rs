@@ -41,12 +41,46 @@ pub fn get_random_file_weighted(path: PathBuf) -> std::io::Result<String> {
     let mut rng = thread_rng();
     match get_file_sizes(&path) {
         Ok(mut files) => {
+            if files.is_empty() {
+                eprintln!("No fortune files found in {path:?}");
+                std::process::exit(1);
+            }
             files.sort_unstable_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
-            let mut contents = String::new();
+            let mut contents: Vec<u8> = Vec::new();
+
             std::fs::File::open(&files.choose_weighted(&mut rng, |item| item.0).unwrap().1)?
-                .read_to_string(&mut contents)?;
-            Ok(contents)
+                .read_to_end(&mut contents)?;
+            Ok(String::from_utf8_lossy(&contents).into_owned())
         }
+
+        Err(e) => match e.kind() {
+            ErrorKind::NotFound => {
+                eprintln!("{e}");
+                println!("Couldn't find \"{path:?}\", make sure you set FORTUNE_DIR correctly, or verify that you're in a directory with a folder named \"{path:?}\".",);
+                std::process::exit(1);
+            }
+            _ => panic!("Error: {}", e),
+        },
+    }
+}
+
+pub fn get_random_file_unweighted(path: PathBuf) -> std::io::Result<String> {
+    use std::io::ErrorKind;
+
+    let mut rng = thread_rng();
+    match get_file_sizes(&path) {
+        Ok(files) => {
+            if files.is_empty() {
+                eprintln!("No fortune files found in {path:?}");
+                std::process::exit(1);
+            }
+            let mut contents: Vec<u8> = Vec::new();
+
+            std::fs::File::open(&files.choose(&mut rng).unwrap().1)?
+                .read_to_end(&mut contents)?;
+            Ok(String::from_utf8_lossy(&contents).into_owned())
+        }
+
         Err(e) => match e.kind() {
             ErrorKind::NotFound => {
                 eprintln!("{e}");
